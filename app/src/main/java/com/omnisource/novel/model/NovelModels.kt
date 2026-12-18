@@ -10,23 +10,33 @@ data class CategoryOption(
 )
 
 @Serializable
-data class PlatformCatalog(
-    val key: String,
-    val name: String,
-    val tagline: String = "",
+data class BookSourceRule(
+    val id: String,
+    val bookSourceName: String,
+    val sourceType: String = "open_api",
+    val riskLevel: String = "中",
+    val enabled: Boolean = true,
+    val headers: Map<String, String> = emptyMap(),
     val categories: List<CategoryOption> = emptyList()
 )
 
 @Serializable
+data class SourceDiagnostic(
+    val status: String = "IDLE",
+    val httpCode: Int = 0,
+    val elapsedMs: Long = 0L,
+    val message: String = "",
+    val fromCache: Boolean = false
+)
+
+@Serializable
 data class NovelPageData(
-    val category: String = "reader_text",
-    val platformKey: String = "weread",
-    val platformName: String = "微信读书",
-    val categoryKey: String = "rising",
-    val categoryName: String = "飙升榜",
-    val isAppend: Boolean = false,
-    val platforms: List<PlatformCatalog> = emptyList(),
-    val blocks: List<ContentBlock> = emptyList()
+    val sourceId: String = "openlibrary",
+    val sourceName: String = "OpenLibrary 公开馆藏",
+    val categoryKey: String = "science_fiction",
+    val categoryName: String = "科幻与未来",
+    val blocks: List<ContentBlock> = emptyList(),
+    val diagnostic: SourceDiagnostic = SourceDiagnostic()
 )
 
 @Serializable
@@ -52,6 +62,12 @@ data class NovelItem(
     val summary: String = "",
     val searchKeyword: String = ""
 )
+
+enum class HomeStyle(val label: String, val desc: String) {
+    EDITORIAL("杂志流", "横幅 + 海报轨 + 榜单卡"),
+    COMPACT("极简列表", "紧凑双行排行，适合快刷"),
+    GRID("封面网格", "双列书阁墙，突出封面")
+}
 
 enum class ReaderTheme(
     val label: String,

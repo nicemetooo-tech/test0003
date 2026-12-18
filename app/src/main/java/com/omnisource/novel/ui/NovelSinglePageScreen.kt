@@ -152,59 +152,88 @@ fun NovelSinglePageScreen(
                 val allItems = remember(blocks) { blocks.flatMap { it.items } }
 
                 when {
-                    loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator(color = AccentAmber)
-                    }
-                    allItems.isEmpty() -> Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text("当前书源未返回可用书目", fontWeight = FontWeight.Bold, color = InkPrimary)
-                            Spacer(Modifier.height(6.dp))
-                            Text(state.diagnostic.message.ifBlank { "可切换至 OpenLibrary 或 Gutendex" }, fontSize = 12.sp, color = InkSecondary)
-                            Spacer(Modifier.height(12.dp))
-                            Button(onClick = { viewModel.selectSource("openlibrary") }, colors = ButtonDefaults.buttonColors(containerColor = AccentAmber)) {
-                                Text("切至 OpenLibrary 测试")
-                            }
+                    loading -> {
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator(color = AccentAmber)
                         }
                     }
-                    else -> when (state.homeStyle) {
-                        HomeStyle.GRID -> LazyVerticalGrid(
-                            columns = GridCells.Fixed(2),
-                            contentPadding = PaddingValues(16.dp),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(14.dp),
-                            modifier = Modifier.fillMaxSize()
-                        ) {
-                            itemsIndexed(allItems, key = { idx, item -> "g_${item.id}_$idx" }) { _, book ->
-                                GridBookCard(book = book, onClick = { viewModel.openBookDetail(book) })
+                    allItems.isEmpty() -> {
+                        Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text("当前书源未返回可用书目", fontWeight = FontWeight.Bold, color = InkPrimary)
+                                Spacer(Modifier.height(6.dp))
+                                Text(
+                                    state.diagnostic.message.ifBlank { "可切换至「OpenLibrary 公开馆藏」或「Gutendex 公版书库」" },
+                                    fontSize = 12.sp,
+                                    color = InkSecondary
+                                )
+                                Spacer(Modifier.height(12.dp))
+                                Button(
+                                    onClick = { viewModel.selectSource("openlibrary") },
+                                    colors = ButtonDefaults.buttonColors(containerColor = AccentAmber)
+                                ) {
+                                    Text("切至 OpenLibrary 测试")
+                                }
                             }
                         }
-                        HomeStyle.COMPACT -> LazyColumn(
-                            state = listState,
-                            contentPadding = PaddingValues(bottom = 32.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier.fillMaxSize()
-                        ) {
-                            itemsIndexed(allItems, key = { idx, item -> "c_${item.id}_$idx" }) { index, book ->
-                                CompactRow(index + 1, book) { viewModel.openBookDetail(book) }
+                    }
+                    else -> {
+                        when (state.homeStyle) {
+                            HomeStyle.GRID -> {
+                                LazyVerticalGrid(
+                                    columns = GridCells.Fixed(2),
+                                    contentPadding = PaddingValues(16.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                                    modifier = Modifier.fillMaxSize()
+                                ) {
+                                    itemsIndexed(allItems, key = { idx, item -> "g_${item.id}_$idx" }) { _, book ->
+                                        GridBookCard(book = book, onClick = { viewModel.openBookDetail(book) })
+                                    }
+                                }
                             }
-                        }
-                        HomeStyle.EDITORIAL -> LazyColumn(
-                            state = listState,
-                            contentPadding = PaddingValues(bottom = 36.dp),
-                            verticalArrangement = Arrangement.spacedBy(18.dp),
-                            modifier = Modifier.fillMaxSize()
-                        ) {
-                            blocks.forEach { block ->
-                                if (block.items.isNotEmpty()) {
-                                    when (block.layoutHint) {
-                                        "banner" -> item(key = block.blockId) { HeroBanner(block) { viewModel.openBookDetail(it) } }
-                                        "poster_rail" -> item(key = block.blockId) { PosterRail(block) { viewModel.openBookDetail(it) } }
-                                        else -> {
-                                            item(key = "${block.blockId}_h") {
-                                                Text(block.title, fontSize = 17.sp, fontWeight = FontWeight.Bold, color = InkPrimary, modifier = Modifier.padding(horizontal = 18.dp))
-                                            }
-                                            itemsIndexed(block.items, key = { idx, it -> "${block.blockId}_${it.id}_$idx" }) { idx, book ->
-                                                RankRow(idx + 1, book) { viewModel.openBookDetail(book) }
+                            HomeStyle.COMPACT -> {
+                                LazyColumn(
+                                    state = listState,
+                                    contentPadding = PaddingValues(bottom = 32.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier.fillMaxSize()
+                                ) {
+                                    itemsIndexed(allItems, key = { idx, item -> "c_${item.id}_$idx" }) { index, book ->
+                                        CompactRow(index + 1, book) { viewModel.openBookDetail(book) }
+                                    }
+                                }
+                            }
+                            HomeStyle.EDITORIAL -> {
+                                LazyColumn(
+                                    state = listState,
+                                    contentPadding = PaddingValues(bottom = 36.dp),
+                                    verticalArrangement = Arrangement.spacedBy(18.dp),
+                                    modifier = Modifier.fillMaxSize()
+                                ) {
+                                    blocks.forEach { block ->
+                                        if (block.items.isNotEmpty()) {
+                                            when (block.layoutHint) {
+                                                "banner" -> item(key = block.blockId) {
+                                                    HeroBanner(block) { viewModel.openBookDetail(it) }
+                                                }
+                                                "poster_rail" -> item(key = block.blockId) {
+                                                    PosterRail(block) { viewModel.openBookDetail(it) }
+                                                }
+                                                else -> {
+                                                    item(key = "${block.blockId}_h") {
+                                                        Text(
+                                                            block.title,
+                                                            fontSize = 17.sp,
+                                                            fontWeight = FontWeight.Bold,
+                                                            color = InkPrimary,
+                                                            modifier = Modifier.padding(horizontal = 18.dp)
+                                                        )
+                                                    }
+                                                    itemsIndexed(block.items, key = { idx, it -> "${block.blockId}_${it.id}_$idx" }) { idx, book ->
+                                                        RankRow(idx + 1, book) { viewModel.openBookDetail(book) }
+                                                    }
+                                                }
                                             }
                                         }
                                     }
@@ -217,7 +246,10 @@ fun NovelSinglePageScreen(
         }
 
         if (state.showCategoryGrid && activeSource != null) {
-            ModalBottomSheet(onDismissRequest = { viewModel.setCategoryGridVisible(false) }, containerColor = WarmPaperBg) {
+            ModalBottomSheet(
+                onDismissRequest = { viewModel.setCategoryGridVisible(false) },
+                containerColor = WarmPaperBg
+            ) {
                 Column(Modifier.padding(18.dp)) {
                     Text("${activeSource.bookSourceName} · 分类", fontSize = 18.sp, fontWeight = FontWeight.Bold)
                     Spacer(Modifier.height(12.dp))
@@ -250,7 +282,11 @@ fun NovelSinglePageScreen(
         }
 
         state.selectedBook?.let { book ->
-            BookDetailSheet(book = book, onDismiss = { viewModel.dismissBookDetail() }, onStartReading = { idx -> viewModel.startReading(book, idx) })
+            BookDetailSheet(
+                book = book,
+                onDismiss = { viewModel.dismissBookDetail() },
+                onStartReading = { idx -> viewModel.startReading(book, idx) }
+            )
         }
 
         AnimatedVisibility(visible = state.readingBook != null, enter = fadeIn(), exit = fadeOut()) {
@@ -280,18 +316,28 @@ private fun SourceManagerSheet(
     onImportJson: (String) -> Unit
 ) {
     var draftJson by remember {
-        mutableStateOf("""[{"id":"my_ol_custom","bookSourceName":"自定义开源书源","sourceType":"open_api","riskLevel":"低","enabled":true,"categories":[{"key":"poetry","name":"诗歌精选","hint":"导入测试"}]}]""")
+        mutableStateOf(
+            """[{"id":"my_ol_custom","bookSourceName":"自定义开源书源","sourceType":"open_api","riskLevel":"低","enabled":true,"categories":[{"key":"poetry","name":"诗歌精选","hint":"导入测试"}]}]"""
+        )
     }
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = WarmPaperBg) {
         Column(
-            modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 10.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 18.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Text("书源管理与 JSON 导入", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = InkPrimary)
-            if (feedback != null) Text(feedback, fontSize = 12.sp, color = AccentAmber, fontWeight = FontWeight.SemiBold)
+            if (feedback != null) {
+                Text(feedback, fontSize = 12.sp, color = AccentAmber, fontWeight = FontWeight.SemiBold)
+            }
             sources.forEach { src ->
                 Surface(color = CardSurface, shape = RoundedCornerShape(12.dp)) {
-                    Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                         Column(Modifier.weight(1f)) {
                             Text(src.bookSourceName, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = InkPrimary)
                             Text("风控：${src.riskLevel} · ${src.categories.size} 个目录", fontSize = 11.sp, color = InkSecondary)
@@ -300,8 +346,19 @@ private fun SourceManagerSheet(
                     }
                 }
             }
-            OutlinedTextField(value = draftJson, onValueChange = { draftJson = it }, minLines = 3, maxLines = 6, modifier = Modifier.fillMaxWidth())
-            Button(onClick = { onImportJson(draftJson) }, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = AccentAmber)) {
+            Text("粘贴书源 JSON 导入（支持单对象或数组）", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            OutlinedTextField(
+                value = draftJson,
+                onValueChange = { draftJson = it },
+                minLines = 3,
+                maxLines = 6,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Button(
+                onClick = { onImportJson(draftJson) },
+                modifier = Modifier.fillMaxWidth(),
+                colors = ButtonDefaults.buttonColors(containerColor = AccentAmber)
+            ) {
                 Text("导入并保存书源")
             }
             Spacer(Modifier.height(16.dp))
@@ -313,9 +370,23 @@ private fun SourceManagerSheet(
 private fun DiagnosticBanner(diagnostic: SourceDiagnostic, onRetry: () -> Unit, onManageSources: () -> Unit) {
     if (diagnostic.message.isBlank()) return
     val isOk = diagnostic.status == "OK" || diagnostic.status == "CACHED"
-    Surface(color = if (isOk) Color(0xFFEFF6EF) else Color(0xFFFDECEC), shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 4.dp)) {
-        Row(modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(diagnostic.message, fontSize = 11.sp, color = if (isOk) Color(0xFF235D3A) else Color(0xFF991B1B), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+    Surface(
+        color = if (isOk) Color(0xFFEFF6EF) else Color(0xFFFDECEC),
+        shape = RoundedCornerShape(10.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 4.dp)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = diagnostic.message,
+                fontSize = 11.sp,
+                color = if (isOk) Color(0xFF235D3A) else Color(0xFF991B1B),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
             Text("书源", fontSize = 11.sp, color = AccentAmber, modifier = Modifier.clickable { onManageSources() }.padding(horizontal = 6.dp))
             Text("重试", fontSize = 11.sp, color = InkPrimary, modifier = Modifier.clickable { onRetry() })
         }
@@ -323,11 +394,31 @@ private fun DiagnosticBanner(diagnostic: SourceDiagnostic, onRetry: () -> Unit, 
 }
 
 @Composable
-private fun TopBar(isSearchActive: Boolean, query: String, sourceName: String, onToggleSearch: (Boolean) -> Unit, onQueryChange: (String) -> Unit, onOpenSources: () -> Unit, onRefresh: () -> Unit) {
+private fun TopBar(
+    isSearchActive: Boolean,
+    query: String,
+    sourceName: String,
+    onToggleSearch: (Boolean) -> Unit,
+    onQueryChange: (String) -> Unit,
+    onOpenSources: () -> Unit,
+    onRefresh: () -> Unit
+) {
     Surface(color = WarmPaperBg) {
-        Row(modifier = Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 18.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            modifier = Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 18.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             if (isSearchActive) {
-                OutlinedTextField(value = query, onValueChange = onQueryChange, modifier = Modifier.weight(1f), placeholder = { Text("在「$sourceName」搜索...", fontSize = 13.sp) }, singleLine = true, trailingIcon = { IconButton(onClick = { onQueryChange("") }) { Icon(Icons.Rounded.Close, null) } })
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = onQueryChange,
+                    modifier = Modifier.weight(1f),
+                    placeholder = { Text("在「$sourceName」搜索...", fontSize = 13.sp) },
+                    singleLine = true,
+                    trailingIcon = {
+                        IconButton(onClick = { onQueryChange("") }) { Icon(Icons.Rounded.Close, null) }
+                    }
+                )
                 TextButton(onClick = { onToggleSearch(false) }) { Text("取消") }
             } else {
                 Column(Modifier.weight(1f)) {
@@ -347,7 +438,14 @@ private fun SourceSwitchBar(sources: List<BookSourceRule>, selectedSourceId: Str
     LazyRow(contentPadding = PaddingValues(horizontal = 18.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         items(sources, key = { it.id }) { src ->
             val sel = src.id == selectedSourceId
-            Box(modifier = Modifier.clip(RoundedCornerShape(14.dp)).background(if (sel) InkPrimary else CardSurface).border(1.dp, if (sel) InkPrimary else Color(0xFFE2DCD3), RoundedCornerShape(14.dp)).clickable { onSelect(src.id) }.padding(horizontal = 12.dp, vertical = 7.dp)) {
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(if (sel) InkPrimary else CardSurface)
+                    .border(1.dp, if (sel) InkPrimary else Color(0xFFE2DCD3), RoundedCornerShape(14.dp))
+                    .clickable { onSelect(src.id) }
+                    .padding(horizontal = 12.dp, vertical = 7.dp)
+            ) {
                 Text(src.bookSourceName, fontSize = 12.sp, fontWeight = if (sel) FontWeight.Bold else FontWeight.Normal, color = if (sel) Color.White else InkSecondary)
             }
         }
@@ -360,26 +458,47 @@ private fun CategoryBar(source: BookSourceRule, selectedCategoryKey: String, onS
         LazyRow(modifier = Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             items(source.categories, key = { it.key }) { cat ->
                 val sel = cat.key == selectedCategoryKey
-                Box(modifier = Modifier.clip(RoundedCornerShape(16.dp)).background(if (sel) AccentAmberSoft else CardSurface).border(1.dp, if (sel) AccentAmber else Color(0xFFE8E2D9), RoundedCornerShape(16.dp)).clickable { onSelectCategory(cat.key) }.padding(horizontal = 10.dp, vertical = 5.dp)) {
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(if (sel) AccentAmberSoft else CardSurface)
+                        .border(1.dp, if (sel) AccentAmber else Color(0xFFE8E2D9), RoundedCornerShape(16.dp))
+                        .clickable { onSelectCategory(cat.key) }
+                        .padding(horizontal = 10.dp, vertical = 5.dp)
+                ) {
                     Text(cat.name, fontSize = 12.sp, color = if (sel) AccentAmber else InkPrimary)
                 }
             }
         }
-        IconButton(onClick = onOpenGrid, modifier = Modifier.size(32.dp)) { Icon(Icons.Rounded.GridView, "全部类目", tint = AccentAmber) }
+        IconButton(onClick = onOpenGrid, modifier = Modifier.size(32.dp)) {
+            Icon(Icons.Rounded.GridView, "全部类目", tint = AccentAmber)
+        }
     }
 }
 
 @Composable
 private fun StyleSwitchBar(currentStyle: HomeStyle, onSelectStyle: (HomeStyle) -> Unit) {
     Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        HomeStyle.entries.forEach { st -> FilterChip(selected = st == currentStyle, onClick = { onSelectStyle(st) }, label = { Text(st.label, fontSize = 11.sp) }) }
+        HomeStyle.entries.forEach { st ->
+            val sel = st == currentStyle
+            FilterChip(
+                selected = sel,
+                onClick = { onSelectStyle(st) },
+                label = { Text(st.label, fontSize = 11.sp) }
+            )
+        }
     }
 }
 
 @Composable
 private fun GridBookCard(book: NovelItem, onClick: () -> Unit) {
     Column(modifier = Modifier.clip(RoundedCornerShape(12.dp)).background(CardSurface).clickable { onClick() }.padding(8.dp)) {
-        AsyncImage(model = book.cover, contentDescription = book.title, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxWidth().aspectRatio(2f / 3f).clip(RoundedCornerShape(8.dp)).background(Color(0xFFEAE4DC)))
+        AsyncImage(
+            model = book.cover,
+            contentDescription = book.title,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxWidth().aspectRatio(2f / 3f).clip(RoundedCornerShape(8.dp)).background(Color(0xFFEAE4DC))
+        )
         Spacer(Modifier.height(6.dp))
         Text(book.title, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text(book.author, fontSize = 11.sp, color = InkSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -388,7 +507,10 @@ private fun GridBookCard(book: NovelItem, onClick: () -> Unit) {
 
 @Composable
 private fun CompactRow(rank: Int, book: NovelItem, onClick: () -> Unit) {
-    Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp).clip(RoundedCornerShape(10.dp)).background(CardSurface).clickable { onClick() }.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp).clip(RoundedCornerShape(10.dp)).background(CardSurface).clickable { onClick() }.padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
         Text("#$rank", fontSize = 12.sp, color = AccentAmber, modifier = Modifier.width(34.dp))
         Column(Modifier.weight(1f)) {
             Text(book.title, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -402,7 +524,11 @@ private fun HeroBanner(block: ContentBlock, onBookClick: (NovelItem) -> Unit) {
     val pager = rememberPagerState(pageCount = { block.items.size })
     HorizontalPager(state = pager, contentPadding = PaddingValues(horizontal = 18.dp), pageSpacing = 12.dp) { page ->
         val book = block.items[page]
-        Box(modifier = Modifier.fillMaxWidth().height(156.dp).clip(RoundedCornerShape(16.dp)).background(Brush.linearGradient(listOf(Color(0xFF2B2520), Color(0xFF473A30)))).clickable { onBookClick(book) }.padding(14.dp)) {
+        Box(
+            modifier = Modifier.fillMaxWidth().height(156.dp).clip(RoundedCornerShape(16.dp))
+                .background(Brush.linearGradient(listOf(Color(0xFF2B2520), Color(0xFF473A30))))
+                .clickable { onBookClick(book) }.padding(14.dp)
+        ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 AsyncImage(model = book.cover, contentDescription = book.title, contentScale = ContentScale.Crop, modifier = Modifier.width(88.dp).height(126.dp).clip(RoundedCornerShape(8.dp)).background(Color(0xFF3A322C)))
                 Spacer(Modifier.width(14.dp))
@@ -433,7 +559,10 @@ private fun PosterRail(block: ContentBlock, onBookClick: (NovelItem) -> Unit) {
 
 @Composable
 private fun RankRow(rank: Int, book: NovelItem, onClick: () -> Unit) {
-    Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp).clip(RoundedCornerShape(14.dp)).background(CardSurface).border(1.dp, Color(0xFFF0EAE1), RoundedCornerShape(14.dp)).clickable { onClick() }.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp).clip(RoundedCornerShape(14.dp)).background(CardSurface).border(1.dp, Color(0xFFF0EAE1), RoundedCornerShape(14.dp)).clickable { onClick() }.padding(12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
         Text(rank.toString().padStart(2, '0'), fontSize = 14.sp, fontWeight = FontWeight.Bold, color = AccentAmber, modifier = Modifier.width(32.dp))
         AsyncImage(model = book.cover, contentDescription = book.title, contentScale = ContentScale.Crop, modifier = Modifier.width(54.dp).height(76.dp).clip(RoundedCornerShape(8.dp)).background(Color(0xFFEAE4DC)))
         Spacer(Modifier.width(12.dp))
@@ -507,17 +636,24 @@ private fun ReaderOverlay(
             }
             Spacer(Modifier.height(10.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ReaderTheme.entries.forEach { t -> FilterChip(selected = t == theme, onClick = { onSelectTheme(t) }, label = { Text(t.label) }) }
+                ReaderTheme.entries.forEach { t ->
+                    FilterChip(selected = t == theme, onClick = { onSelectTheme(t) }, label = { Text(t.label) })
+                }
             }
         }
         if (showToc) {
             Surface(color = bg, shadowElevation = 10.dp, modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
                 Column(Modifier.padding(16.dp)) {
                     chapters.forEachIndexed { idx, pair ->
-                        Text(pair.first, color = if (idx == chapterIndex) AccentAmber else fg, modifier = Modifier.fillMaxWidth().clickable { onSelectChapter(idx); showToc = false }.padding(vertical = 10.dp))
+                        Text(
+                            pair.first,
+                            color = if (idx == chapterIndex) AccentAmber else fg,
+                            modifier = Modifier.fillMaxWidth().clickable { onSelectChapter(idx); showToc = false }.padding(vertical = 10.dp)
+                        )
                     }
                 }
             }
         }
     }
+}
 }

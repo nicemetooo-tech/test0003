@@ -22,7 +22,6 @@ import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
-import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
 
 class BookSourceRepository(context: Context) {
@@ -93,6 +92,13 @@ class BookSourceRepository(context: Context) {
             headerRaw.forEach { (k, v) ->
                 v.jsonPrimitive.contentOrNull?.let { headers[k] = it }
             }
+        } else if (headerRaw != null) {
+            val rawStr = headerRaw.jsonPrimitive.contentOrNull.orEmpty()
+            runCatching {
+                json.parseToJsonElement(rawStr).jsonObject.forEach { (k, v) ->
+                    v.jsonPrimitive.contentOrNull?.let { headers[k] = it }
+                }
+            }
         }
 
         val categories = mutableListOf<CategoryOption>()
@@ -104,6 +110,16 @@ class BookSourceRepository(context: Context) {
                 val cName = cObj.stringField("name") ?: cKey
                 val cHint = cObj.stringField("hint") ?: ""
                 categories.add(CategoryOption(cKey, cName, cHint))
+            }
+        }
+
+        if (categories.isEmpty()) {
+            val exploreUrl = obj.stringField("exploreUrl").orEmpty()
+            exploreUrl.split("\n", "&&").forEach { line ->
+                val parts = line.split("::")
+                if (parts.size >= 2) {
+                    categories.add(CategoryOption(parts[1].trim(), parts[0].trim(), "导入规则"))
+                }
             }
         }
         if (categories.isEmpty()) {
@@ -197,33 +213,59 @@ class BookSourceRepository(context: Context) {
         }
     }
 
-    suspend fun searchBooks(source: BookSourceRule, keyword: String, page: Int): NovelPageData =
-        withContext(Dispatchers.IO) {
-            val start = System.currentTimeMillis()
-            val encoded = URLEncoder.encode(keyword, "UTF-8")
-            val res = when (source.id) {
-                "gutendex" -> httpGetRaw("https://gutendex.com/books?search=$encoded&page=${page + 1}", source.headers)
-                    .let { r -> if (r.error != null) r else r.copy(items = parseGutendex(r.body, source.bookSourceName, "检索")) }
-                "weread" -> httpGetRaw("https://weread.qq.com/web/search/global?keyword=$encoded&maxIdx=${page * 20}&fragmentSize=120&count=20", source.headers)
-                    .let { r -> if (r.error != null) r else r.copy(items = parseWeRead(r.body, source.bookSourceName, "检索", page * 20)) }
-                else -> httpGetRaw("https://openlibrary.org/search.json?q=$encoded&limit=15&offset=${page * 15}", source.headers)
-                    .let { r -> if (r.error != null) r else r.copy(items = parseOpenLibrarySearch(r.body, source.bookSourceName)) }
+    suspend fun searchBooks(
+        source: BookSourceRule,
+        keyword: String,
+        page: Int
+    ): NovelPageData = withContext(Dispatchers.IO) {
+        val start = System.currentTimeMillis()
+        val encoded = java.net.URLEncoder.encode(keyword, "UTF-8")
+        val res = when (source.id) {
+            "gutendex" -> httpGetJson(
+                "https://gutendex.com/books?search=$encoded&page=${page + 1}",
+                source.headers
+            ).let { rawRes ->
+                if (rawRes.body.isBlank()) rawRes.copy(items = emptyList())
+                else rawRes.copy(items = parseGutendexBooks(rawRes.body, source.bookSourceName, "检索"))
             }
-            val elapsed = System.currentTimeMillis() - start
-            NovelPageData(
-                sourceId = source.id,
-                sourceName = source.bookSourceName,
-                categoryKey = "search",
-                categoryName = "站内检索",
-                blocks = listOf(ContentBlock("search_main", "搜索结果", "rank_list", res.items)),
-                diagnostic = SourceDiagnostic(
-                    status = if (res.items.isNotEmpty()) "OK" else "WARN",
-                    httpCode = res.httpCode,
-                    elapsedMs = elapsed,
-                    message = res.error ?: "检索 ${res.items.size} 条（HTTP ${res.httpCode}）"
-                )
-            )
+            "weread" -> httpGetJson(
+                "https://weread.qq.com/web/search/global?keyword=$encoded&maxIdx=${page * 20}&fragmentSize=120&count=20",
+                source.headers
+            ).let { rawRes ->
+                if (rawRes.body.isBlank()) rawRes.copy(items = emptyList())
+                else rawRes.copy(items = parseWeReadBooks(rawRes.body, source.bookSourceName, "检索", page * 20))
+            }
+            else -> httpGetJson(
+                "https://openlibrary.org/search.json?q=$encoded&limit=15&offset=${page * 15}",
+                source.headers
+            ).let { rawRes ->
+                if (rawRes.body.isBlank()) rawRes.copy(items = emptyList())
+                else rawRes.copy(items = parseOpenLibrarySearch(rawRes.body, source.bookSourceName))
+            }
         }
+        val elapsed = System.currentTimeMillis() - start
+        val diag = SourceDiagnostic(
+            status = if (res.items.isNotEmpty()) "OK" else "WARN",
+            httpCode = res.httpCode,
+            elapsedMs = elapsed,
+            message = res.error ?: "检索 ${res.items.size} 条（HTTP ${res.httpCode}）"
+        )
+        NovelPageData(
+            sourceId = source.id,
+            sourceName = source.bookSourceName,
+            categoryKey = "search",
+            categoryName = "站内检索",
+            blocks = listOf(
+                ContentBlock(
+                    blockId = "search_main",
+                    title = "「${source.bookSourceName}」搜索结果",
+                    layoutHint = "rank_list",
+                    items = res.items
+                )
+            ),
+            diagnostic = diag
+        )
+    }
 
     private data class FetchResult(
         val httpCode: Int = 0,
@@ -234,16 +276,20 @@ class BookSourceRepository(context: Context) {
 
     private fun fetchOpenLibrary(source: BookSourceRule, category: CategoryOption, page: Int): FetchResult {
         val offset = page * 15
-        val raw = httpGetRaw("https://openlibrary.org/subjects/${category.key}.json?limit=15&offset=$offset", source.headers)
+        val url = "https://openlibrary.org/subjects/${category.key}.json?limit=15&offset=$offset"
+        val raw = httpGetJson(url, source.headers)
         if (raw.error != null) return raw
         val items = runCatching {
-            val works = json.parseToJsonElement(raw.body).jsonObject["works"]?.jsonArray ?: JsonArray(emptyList())
+            val root = json.parseToJsonElement(raw.body).jsonObject
+            val works = root["works"]?.jsonArray ?: JsonArray(emptyList())
             works.mapIndexed { idx, el ->
                 val obj = el.jsonObject
                 val title = obj.stringField("title") ?: "Unknown"
-                val author = obj["authors"]?.jsonArray?.firstOrNull()?.jsonObject?.stringField("name") ?: "Classic Author"
+                val authors = obj["authors"]?.jsonArray
+                val author = authors?.firstOrNull()?.jsonObject?.stringField("name") ?: "Classic Author"
                 val coverId = obj["cover_id"]?.jsonPrimitive?.intOrNull
                 val year = obj["first_publish_year"]?.jsonPrimitive?.contentOrNull ?: "Classic"
+                val editions = obj["edition_count"]?.jsonPrimitive?.intOrNull ?: 1
                 NovelItem(
                     id = "ol_${category.key}_${offset}_$idx",
                     bookId = obj.stringField("key") ?: "ol_$idx",
@@ -255,31 +301,39 @@ class BookSourceRepository(context: Context) {
                     ratingTag = "OpenLibrary",
                     sourcePlatform = source.bookSourceName,
                     categoryName = category.name,
-                    summary = "公开馆藏主题 ${category.key} · 首次出版 $year"
+                    summary = "公开馆藏主题 ${category.key} · 首次出版 $year · 共 $editions 个版本。",
+                    searchKeyword = "$title $author"
                 )
             }
-        }.getOrElse { return FetchResult(raw.httpCode, raw.body, emptyList(), "JSON 解析失败：${it.message}") }
+        }.getOrElse {
+            return FetchResult(raw.httpCode, raw.body, emptyList(), "JSON 解析失败：${it.message}")
+        }
         return FetchResult(raw.httpCode, raw.body, items, null)
     }
 
     private fun fetchGutendex(source: BookSourceRule, category: CategoryOption, page: Int): FetchResult {
         val gPage = page + 1
-        val url = if (category.key == "popular") "https://gutendex.com/books?page=$gPage"
-        else "https://gutendex.com/books?topic=${category.key}&page=$gPage"
-        val raw = httpGetRaw(url, source.headers)
+        val url = when (category.key) {
+            "popular" -> "https://gutendex.com/books?page=$gPage"
+            else -> "https://gutendex.com/books?topic=${category.key}&page=$gPage"
+        }
+        val raw = httpGetJson(url, source.headers)
         if (raw.error != null) return raw
-        val items = runCatching { parseGutendex(raw.body, source.bookSourceName, category.name) }
+        val items = runCatching { parseGutendexBooks(raw.body, source.bookSourceName, category.name) }
             .getOrElse { return FetchResult(raw.httpCode, raw.body, emptyList(), "JSON 解析失败：${it.message}") }
         return FetchResult(raw.httpCode, raw.body, items, null)
     }
 
-    private fun parseGutendex(body: String, sourceName: String, catName: String): List<NovelItem> {
-        val results = json.parseToJsonElement(body).jsonObject["results"]?.jsonArray ?: JsonArray(emptyList())
+    private fun parseGutendexBooks(body: String, sourceName: String, catName: String): List<NovelItem> {
+        val root = json.parseToJsonElement(body).jsonObject
+        val results = root["results"]?.jsonArray ?: JsonArray(emptyList())
         return results.mapIndexed { idx, el ->
             val obj = el.jsonObject
             val title = obj.stringField("title") ?: "Untitled"
-            val author = obj["authors"]?.jsonArray?.firstOrNull()?.jsonObject?.stringField("name") ?: "Public Domain"
-            val cover = obj["formats"]?.jsonObject?.stringField("image/jpeg") ?: ""
+            val authors = obj["authors"]?.jsonArray
+            val author = authors?.firstOrNull()?.jsonObject?.stringField("name") ?: "Public Domain"
+            val formats = obj["formats"]?.jsonObject
+            val cover = formats?.stringField("image/jpeg") ?: ""
             val downloads = obj["download_count"]?.jsonPrimitive?.intOrNull ?: 0
             NovelItem(
                 id = "gd_${obj["id"]?.jsonPrimitive?.contentOrNull ?: idx}",
@@ -292,28 +346,32 @@ class BookSourceRepository(context: Context) {
                 ratingTag = "Gutendex",
                 sourcePlatform = sourceName,
                 categoryName = catName,
-                summary = "Project Gutenberg 公开版权书目。"
+                summary = "Project Gutenberg 公开版权书目，支持免登录检索与试读。",
+                searchKeyword = "$title $author"
             )
         }
     }
 
     private fun fetchWeRead(source: BookSourceRule, category: CategoryOption, page: Int): FetchResult {
         val maxIndex = page * 20
-        val raw = httpGetRaw("https://weread.qq.com/web/bookListInCategory/${category.key}?maxIndex=$maxIndex&rank=1", source.headers)
+        val url = "https://weread.qq.com/web/bookListInCategory/${category.key}?maxIndex=$maxIndex&rank=1"
+        val raw = httpGetJson(url, source.headers)
         if (raw.error != null) return raw
-        val items = runCatching { parseWeRead(raw.body, source.bookSourceName, category.name, maxIndex) }
-            .getOrElse { return FetchResult(raw.httpCode, raw.body, emptyList(), "微信读书响应非 JSON（可能需 Cookie 或风控）") }
+        val items = runCatching { parseWeReadBooks(raw.body, source.bookSourceName, category.name, maxIndex) }
+            .getOrElse { return FetchResult(raw.httpCode, raw.body, emptyList(), "微信读书响应非 JSON（可能需 Cookie 或触发风控）") }
         return FetchResult(raw.httpCode, raw.body, items, if (items.isEmpty()) "微信读书返回空书单" else null)
     }
 
-    private fun parseWeRead(body: String, sourceName: String, catName: String, baseRank: Int): List<NovelItem> {
-        val books = json.parseToJsonElement(body).jsonObject["books"]?.jsonArray ?: JsonArray(emptyList())
+    private fun parseWeReadBooks(body: String, sourceName: String, catName: String, baseRank: Int): List<NovelItem> {
+        val root = json.parseToJsonElement(body).jsonObject
+        val books = root["books"]?.jsonArray ?: JsonArray(emptyList())
         return books.mapIndexed { idx, el ->
             val obj = el.jsonObject
             val info = obj["bookInfo"]?.jsonObject ?: obj
             val title = info.stringField("title") ?: "未知书名"
             val author = info.stringField("author") ?: "佚名"
             val cover = (info.stringField("cover") ?: "").replace("/s_", "/t6_")
+            val intro = (info.stringField("intro") ?: "暂无简介").trim()
             NovelItem(
                 id = "wr_${baseRank}_$idx",
                 bookId = info.stringField("bookId") ?: "wr_$idx",
@@ -325,13 +383,15 @@ class BookSourceRepository(context: Context) {
                 ratingTag = "微信读书",
                 sourcePlatform = sourceName,
                 categoryName = catName,
-                summary = (info.stringField("intro") ?: "暂无简介").trim()
+                summary = intro,
+                searchKeyword = "$title $author"
             )
         }
     }
 
     private fun parseOpenLibrarySearch(body: String, sourceName: String): List<NovelItem> {
-        val docs = json.parseToJsonElement(body).jsonObject["docs"]?.jsonArray ?: JsonArray(emptyList())
+        val root = json.parseToJsonElement(body).jsonObject
+        val docs = root["docs"]?.jsonArray ?: JsonArray(emptyList())
         return docs.mapIndexed { idx, el ->
             val obj = el.jsonObject
             val title = obj.stringField("title") ?: "Unknown"
@@ -348,20 +408,24 @@ class BookSourceRepository(context: Context) {
                 ratingTag = "OpenLibrary",
                 sourcePlatform = sourceName,
                 categoryName = "检索结果",
-                summary = "出版年份：${obj["first_publish_year"]?.jsonPrimitive?.contentOrNull ?: "未知"}"
+                summary = "出版年份：${obj["first_publish_year"]?.jsonPrimitive?.contentOrNull ?: "未知"}",
+                searchKeyword = "$title $author"
             )
         }
     }
 
     private fun fetchDouban(source: BookSourceRule, category: CategoryOption, page: Int): FetchResult {
-        val raw = httpGetRaw("https://m.douban.com/rexxar/api/v2/subject_collection/${category.key}/items?start=${page * 20}&count=20", source.headers)
+        val url = "https://m.douban.com/rexxar/api/v2/subject_collection/${category.key}/items?start=${page * 20}&count=20"
+        val raw = httpGetJson(url, source.headers)
         if (raw.error != null) return raw
         val items = runCatching {
-            val arr = json.parseToJsonElement(raw.body).jsonObject["subject_collection_items"]?.jsonArray ?: JsonArray(emptyList())
+            val root = json.parseToJsonElement(raw.body).jsonObject
+            val arr = root["subject_collection_items"]?.jsonArray ?: JsonArray(emptyList())
             arr.mapIndexed { idx, el ->
                 val obj = el.jsonObject
                 val title = obj.stringField("title") ?: "未知书名"
-                val author = obj["author"]?.jsonArray?.mapNotNull { it.jsonPrimitive.contentOrNull }?.joinToString(" / ") ?: "豆瓣书目"
+                val author = obj["author"]?.jsonArray?.mapNotNull { it.jsonPrimitive.contentOrNull }?.joinToString(" / ")
+                    ?: "豆瓣书目"
                 val cover = obj["cover"]?.jsonObject?.stringField("url") ?: ""
                 val rating = obj["rating"]?.jsonObject?.stringField("value") ?: "高分"
                 NovelItem(
@@ -375,20 +439,24 @@ class BookSourceRepository(context: Context) {
                     ratingTag = "豆瓣",
                     sourcePlatform = source.bookSourceName,
                     categoryName = category.name,
-                    summary = (obj.stringField("card_subtitle") ?: "豆瓣榜单书目").trim()
+                    summary = (obj.stringField("card_subtitle") ?: "豆瓣榜单书目").trim(),
+                    searchKeyword = "$title $author"
                 )
             }
-        }.getOrElse { return FetchResult(raw.httpCode, raw.body, emptyList(), "豆瓣接口拒绝访问或返回非 JSON") }
+        }.getOrElse {
+            return FetchResult(raw.httpCode, raw.body, emptyList(), "豆瓣接口拒绝访问或返回非 JSON")
+        }
         return FetchResult(raw.httpCode, raw.body, items, if (items.isEmpty()) "豆瓣返回空列表" else null)
     }
 
     private fun fetchQidian(source: BookSourceRule, category: CategoryOption, page: Int): FetchResult {
         val url = if (page <= 0) "https://www.qidian.com/rank/${category.key}/"
         else "https://www.qidian.com/rank/${category.key}/page${page + 1}/"
-        val raw = httpGetRaw(url, source.headers)
+        val raw = httpGetJson(url, source.headers)
         if (raw.error != null) return raw
-        val regex = Regex("<h4><a[^>]*>([^<]+)</a></h4>[\\s\\S]*?<a class=\"name\"[^>]*>([^<]+)</a>")
-        val items = regex.findAll(raw.body).take(20).mapIndexed { idx, m ->
+        val pattern = "<h4><a[^>]*>([^<]+)</a></h4>[\\s\\S]*?<a class=\"name\"[^>]*>([^<]+)</a>"
+        val matches = Regex(pattern).findAll(raw.body).take(20).toList()
+        val items = matches.mapIndexed { idx, m ->
             val title = m.groupValues[1].trim()
             val author = m.groupValues[2].trim()
             NovelItem(
@@ -397,28 +465,43 @@ class BookSourceRepository(context: Context) {
                 title = title,
                 author = author,
                 subtitle = "$author · 起点排行",
+                cover = "",
                 badge = "TOP ${page * 20 + idx + 1}",
                 ratingTag = "起点",
                 sourcePlatform = source.bookSourceName,
                 categoryName = category.name,
-                summary = "起点网页榜单抓取条目。"
+                summary = "起点网页榜单抓取条目（若页面返回校验页将为空）。",
+                searchKeyword = "$title $author"
             )
-        }.toList()
-        return FetchResult(raw.httpCode, raw.body, items, if (items.isEmpty()) "起点 HTML 未匹配到书单" else null)
+        }
+        return FetchResult(
+            httpCode = raw.httpCode,
+            body = raw.body,
+            items = items,
+            error = if (items.isEmpty()) "起点 HTML 未匹配到书单（可能触发反爬校验）" else null
+        )
     }
 
-    private fun httpGetRaw(url: String, headers: Map<String, String>): FetchResult {
+    private fun httpGetJson(url: String, headers: Map<String, String>): FetchResult {
         return try {
             val builder = Request.Builder()
                 .url(url)
-                .header("User-Agent", headers["User-Agent"] ?: "Mozilla/5.0 (Linux; Android 14; Pixel 8)")
-            headers.forEach { (k, v) -> if (!k.equals("User-Agent", ignoreCase = true)) builder.header(k, v) }
+                .header(
+                    "User-Agent",
+                    headers["User-Agent"]
+                        ?: "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Mobile Safari/537.36"
+                )
+            headers.forEach { (k, v) ->
+                if (!k.equals("User-Agent", ignoreCase = true)) builder.header(k, v)
+            }
             client.newCall(builder.build()).execute().use { resp ->
                 val body = resp.body?.string().orEmpty()
-                when {
-                    !resp.isSuccessful -> FetchResult(resp.code, body, emptyList(), "HTTP ${resp.code}")
-                    body.isBlank() -> FetchResult(resp.code, body, emptyList(), "响应体为空")
-                    else -> FetchResult(resp.code, body, emptyList(), null)
+                if (!resp.isSuccessful) {
+                    FetchResult(resp.code, body, emptyList(), "HTTP ${resp.code} 拦截或不可达")
+                } else if (body.isBlank()) {
+                    FetchResult(resp.code, body, emptyList(), "响应体为空")
+                } else {
+                    FetchResult(resp.code, body, emptyList(), null)
                 }
             }
         } catch (e: Exception) {
@@ -426,17 +509,25 @@ class BookSourceRepository(context: Context) {
         }
     }
 
-    private fun buildBlocks(source: BookSourceRule, category: CategoryOption, page: Int, items: List<NovelItem>): List<ContentBlock> =
-        if (page == 0 && items.size >= 4) {
+    private fun buildBlocks(
+        source: BookSourceRule,
+        category: CategoryOption,
+        page: Int,
+        items: List<NovelItem>
+    ): List<ContentBlock> {
+        return if (page == 0 && items.size >= 4) {
             listOf(
-                ContentBlock("hero_${source.id}", "${source.bookSourceName} ·${category.name}", "banner", items.take(3)),
+                ContentBlock("hero_${source.id}", "${source.bookSourceName} · ${category.name}", "banner", items.take(3)),
                 ContentBlock("rail_${source.id}", "海报导览", "poster_rail", items.take(8)),
                 ContentBlock("rank_main", "${category.name}榜单", "rank_list", items)
             )
         } else {
             listOf(ContentBlock("rank_main", "${category.name}榜单", "rank_list", items))
         }
+    }
 
-    private fun JsonObject.stringField(key: String): String? =
-        runCatching { this[key]?.jsonPrimitive?.contentOrNull }.getOrNull()
+    private fun JsonObject.stringField(key: String): String? {
+        val el = this[key] ?: return null
+        return runCatching { el.jsonPrimitive.contentOrNull }.getOrNull()
+    }
 }
