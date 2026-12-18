@@ -1,4 +1,0 @@
-[
-  {"id":"third_party_alpha","bookSourceName":"第三方书源 A","sourceType":"third_party","baseUrl":"https://example-novel-source.invalid","proxyUrl":"","enabled":true,"timeoutMs":8000,"headers":{"Accept":"application/json"}},
-  {"id":"third_party_beta","bookSourceName":"第三方书源 B","sourceType":"third_party","baseUrl":"https://backup-novel-source.invalid","proxyUrl":"","enabled":true,"timeoutMs":8000,"headers":{"Accept":"application/json"}}
-]
